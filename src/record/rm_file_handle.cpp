@@ -62,7 +62,59 @@ Rid RmFileHandle::insert_record(const char* buf, Context* context) {
  * @param {const char*} buf 要插入的记录数据，只读取 record_size 字节
  */
 void RmFileHandle::insert_record(const Rid& rid, const char* buf) {
-    // 后续恢复/回滚实验使用的扩展接口，不属于 Lab1 评分任务。
+    if (rid.page_no < RM_FIRST_RECORD_PAGE) {
+        throw InternalError("invalid record page number for exact-position restore");
+    }
+
+    RmPageGuard page = fetch_page_guard(rid.page_no);
+    if (!page.valid()) {
+        throw PageNotExistError(std::to_string(fd_), rid.page_no);
+    }
+    if (rid.slot_no < 0 || rid.slot_no >= file_hdr_.num_records_per_page) {
+        throw InternalError("invalid record slot number for exact-position restore");
+    }
+    if (Bitmap::is_set(page->bitmap, rid.slot_no)) {
+        throw InternalError("attempted to restore a record into an occupied slot");
+    }
+    if (file_hdr_.record_size > 0 && buf == nullptr) {
+        throw InternalError("attempted to restore a record from null data");
+    }
+
+    const bool becomes_full = page->page_hdr->num_records + 1 == file_hdr_.num_records_per_page;
+    if (becomes_full) {
+        int previous_page_no = RM_NO_PAGE;
+        int current_page_no = file_hdr_.first_free_page_no;
+        while (current_page_no != RM_NO_PAGE && current_page_no != rid.page_no) {
+            RmPageGuard current_page = fetch_page_guard(current_page_no);
+            if (!current_page.valid()) {
+                throw InternalError("invalid page in free-page list");
+            }
+            previous_page_no = current_page_no;
+            current_page_no = current_page->page_hdr->next_free_page_no;
+        }
+        if (current_page_no == RM_NO_PAGE) {
+            throw InternalError("record page is absent from the free-page list");
+        }
+
+        if (previous_page_no == RM_NO_PAGE) {
+            file_hdr_.first_free_page_no = page->page_hdr->next_free_page_no;
+        } else {
+            RmPageGuard previous_page = fetch_page_guard(previous_page_no);
+            if (!previous_page.valid()) {
+                throw InternalError("invalid predecessor in free-page list");
+            }
+            previous_page->page_hdr->next_free_page_no = page->page_hdr->next_free_page_no;
+            previous_page.mark_dirty();
+        }
+        page->page_hdr->next_free_page_no = RM_NO_PAGE;
+    }
+
+    if (file_hdr_.record_size > 0) {
+        memcpy(page->get_slot(rid.slot_no), buf, file_hdr_.record_size);
+    }
+    Bitmap::set(page->bitmap, rid.slot_no);
+    page->page_hdr->num_records++;
+    page.mark_dirty();
 }
 
 /**

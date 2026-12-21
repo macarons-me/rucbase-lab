@@ -21,6 +21,7 @@
 #include "record/rm_file_handle.h"
 #include "system/sm_manager.h"
 #include "system/sm_meta.h"
+#include "transaction/transaction.h"
 
 class InsertExecutor : public AbstractExecutor {
 private:
@@ -83,6 +84,10 @@ public:
             }
             fh_->delete_record(rid_, context_);
             throw;
+        }
+        Transaction* txn = context_ != nullptr ? context_->transaction() : nullptr;
+        if (txn != nullptr) {
+            txn->append_write_record(WriteRecord(WType::INSERT_TUPLE, tab_name_, rid_));
         }
         return nullptr;
     }

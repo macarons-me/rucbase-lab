@@ -20,6 +20,7 @@
 #include "record/rm_file_handle.h"
 #include "system/sm_manager.h"
 #include "system/sm_meta.h"
+#include "transaction/transaction.h"
 
 class DeleteExecutor : public AbstractExecutor {
 private:
@@ -74,6 +75,9 @@ public:
             }
 
             fh_->delete_record(rid, context_);
+            if (txn != nullptr) {
+                txn->append_write_record(WriteRecord(WType::DELETE_TUPLE, tab_name_, rid, *record));
+            }
         }
         return nullptr;
     }

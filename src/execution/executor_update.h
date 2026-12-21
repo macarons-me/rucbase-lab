@@ -20,6 +20,7 @@
 #include "record/rm_file_handle.h"
 #include "system/sm_manager.h"
 #include "system/sm_meta.h"
+#include "transaction/transaction.h"
 
 class UpdateExecutor : public AbstractExecutor {
 private:
@@ -140,6 +141,9 @@ public:
                 }
                 fh_->update_record(rid, old_record->data, context_);
                 throw;
+            }
+            if (txn != nullptr) {
+                txn->append_write_record(WriteRecord(WType::UPDATE_TUPLE, tab_name_, rid, *old_record));
             }
         }
         return nullptr;
