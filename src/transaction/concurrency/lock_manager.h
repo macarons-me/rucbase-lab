@@ -62,6 +62,28 @@ public:
     bool unlock(Transaction* txn, LockDataId lock_data_id);
 
 private:
+    /**
+     * @brief 申请锁的统一入口。
+     * @pre 调用方持有 latch_ 之外的外部上下文；本函数内部加锁保护 lock_table_。
+     * @throws TransactionAbortException 处于收缩阶段、非法升级或 No-Wait 冲突时中止事务。
+     */
+    bool acquire_lock(Transaction* txn, const LockDataId& lock_data_id, LockMode lock_mode);
+
+    /** @brief 返回锁模式在相容矩阵与升级矩阵中的下标。 */
+    static int mode_index(LockMode mode);
+
+    /** @brief 判断请求锁与当前组合锁模式是否相容。 */
+    static bool is_compatible(LockMode requested, GroupLockMode held);
+
+    /** @brief 判断同一事务能否从 held 升级到 requested。 */
+    static bool is_upgrade_allowed(LockMode held, LockMode requested);
+
+    /** @brief 判断同一事务已持有的 held 是否已蕴含 requested。 */
+    static bool covers(LockMode held, LockMode requested);
+
+    /** @brief 根据队列中的已授予请求重新计算组合锁模式。 */
+    static GroupLockMode recompute_group_lock_mode(const LockRequestQueue& queue);
+
     std::mutex latch_;                                             // 用于锁表的并发
     std::unordered_map<LockDataId, LockRequestQueue> lock_table_;  // 全局锁表
 };
